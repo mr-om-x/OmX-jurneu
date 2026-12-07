@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { exact, maxBatch, maxChain, safeContext } from '../src/director-contract.mjs';
-import { generate, prepare, providerEndpoint } from './providers.mjs';
+import { generate, outputLimit, prepare, providerEndpoint } from './providers.mjs';
 
 const cap = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const alias = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,40}$/.test(value);
@@ -27,7 +27,9 @@ function profileConfig(env) {
     if (p.provider === 'openrouter' && p.free === true && !p.model.endsWith(':free')) throw new Error('Use an explicit :free model');
     const outputField = p.outputField ?? 'max_tokens';
     if (!['max_tokens', 'max_completion_tokens'].includes(outputField)) throw new Error('Invalid output limit field');
-    const profile = { ...p, key, outputField };
+    const liveOutputTokens = p.liveOutputTokens ?? Math.min(p.outputTokens, 900);
+    if (!cap(liveOutputTokens, 256, p.outputTokens)) throw new Error('Invalid single-scene output limit');
+    const profile = { ...p, key, outputField, liveOutputTokens };
     providerEndpoint(profile);
     return [id, profile];
   }));
@@ -45,30 +47,46 @@ export function proxyConfig(env = process.env) {
   const token = env.OMA_AI_ACCESS_TOKEN ?? '';
   const requests = Number(env.OMA_AI_MAX_REQUESTS ?? 12);
   const budget = Number(env.OMA_AI_BUDGET ?? 0);
+  const monthly = Number(env.OMA_AI_MONTHLY_BUDGET ?? 0);
   const path = env.OMA_AI_LEDGER;
   const currency = env.OMA_AI_CURRENCY ?? 'RUB';
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(token) || !origins.size || !path ||
       !/^[A-Z]{3}$/.test(currency) || !cap(requests, 1, 1_000) ||
-      !Number.isFinite(budget) || budget < 0 || budget > 10_000) throw new Error('Invalid proxy limits or access settings');
-  return { origins, token, requests, budget: Math.floor(budget * 1_000_000), currency, path, profiles: profileConfig(env) };
+      ![budget, monthly].every(limit => Number.isFinite(limit) && limit >= 0 && limit <= 10_000)) {
+    throw new Error('Invalid proxy limits or access settings');
+  }
+  return {
+    origins, token, requests, budget: Math.floor(budget * 1_000_000), monthly: Math.floor(monthly * 1_000_000),
+    currency, path, profiles: profileConfig(env),
+  };
 }
 
 function openLedger(path, now) {
-  const initial = { day: '', spent: 0, count: 0 };
+  const initial = { day: '', dailySpent: 0, monthlySpent: 0, count: 0 };
   let value = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : initial;
-  if (!exact(value, Object.keys(initial)) || !cap(value.count, 0, 1_000_000) || !cap(value.spent, 0, 10_000_000_000) ||
-      (value !== initial && !/^\d{4}-\d{2}-\d{2}$/.test(value.day))) throw new Error('Invalid daily ledger');
+  if (exact(value, ['day', 'spent', 'count'])) {
+    value = { day: value.day, dailySpent: value.spent, monthlySpent: value.spent, count: value.count };
+  }
+  if (!exact(value, Object.keys(initial)) || !cap(value.count, 0, 1_000_000) ||
+      !cap(value.dailySpent, 0, 10_000_000_000) ||
+      !cap(value.monthlySpent, value.dailySpent, 10_000_000_000) ||
+      (value !== initial && (typeof value.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)))) {
+    throw new Error('Invalid budget ledger');
+  }
   return {
     reserve(cost, config) {
       const day = new Date(now()).toISOString().slice(0, 10);
-      if (day < value.day) return false;
-      const previous = value.day === day ? value : { day, spent: 0, count: 0 };
-      if (previous.count >= config.requests || previous.spent + cost > config.budget) return false;
-      const next = { day, spent: previous.spent + cost, count: previous.count + 1 };
+      if (day < value.day) return 'ledger-unavailable';
+      const count = value.day === day ? value.count : 0;
+      const dailySpent = value.day === day ? value.dailySpent : 0;
+      const monthlySpent = value.day.slice(0, 7) === day.slice(0, 7) ? value.monthlySpent : 0;
+      if (count >= config.requests || dailySpent + cost > config.budget) return 'daily-limit';
+      if (monthlySpent + cost > config.monthly) return 'monthly-limit';
+      const next = { day, dailySpent: dailySpent + cost, monthlySpent: monthlySpent + cost, count: count + 1 };
       writeFileSync(path + '.tmp', JSON.stringify(next), { mode: 0o600 });
       renameSync(path + '.tmp', path);
       value = next;
-      return true;
+      return null;
     },
   };
 }
@@ -82,6 +100,10 @@ async function readRequest(req) {
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+export function estimateReservation(profile, body, count) {
+  return Math.ceil((Buffer.byteLength(body) + 512) * profile.inputPrice + outputLimit(profile, count) * profile.outputPrice);
 }
 
 export function createDirectorProxy(config, { fetcher = fetch, now = Date.now } = {}) {
@@ -125,9 +147,10 @@ export function createDirectorProxy(config, { fetcher = fetch, now = Date.now } 
     }
     if (running >= 2) return send(429, { error: 'busy' });
     // One configured currency. Reserve using an upper estimate for input plus the full output allowance.
-    const cost = Math.ceil((Buffer.byteLength(body) + 512) * profile.inputPrice + profile.outputTokens * profile.outputPrice);
+    const cost = estimateReservation(profile, body, input.count);
     try {
-      if (!ledger.reserve(cost, config)) return send(429, { error: 'daily-limit' });
+      const denial = ledger.reserve(cost, config);
+      if (denial) return send(denial === 'ledger-unavailable' ? 503 : 429, { error: denial });
     } catch { return send(503, { error: 'ledger-unavailable' }); }
     running++;
     const job = generate(profile, context, input.count, body, fetcher);

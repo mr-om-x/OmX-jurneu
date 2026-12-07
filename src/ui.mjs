@@ -286,13 +286,19 @@ function directorView(s, ui) {
     </ol>${!d.memory.length ? '<p class="muted">Здесь появятся твои решения.</p>' : ''}</section>
     <details class="panel"><summary>Настройки ИИ</summary>
       <p class="muted">${provider.endpoint ? 'Выбран профиль · ' + esc(provider.profile) : 'Режим · локальные истории'}</p>
-      <form id="director-form"><label for="director-endpoint">Адрес прокси</label>
+      <form id="director-form">
+        <label for="director-mode">Режим повествования</label>
+        <select id="director-mode" name="mode">
+          <option value="batch" ${provider.mode === 'batch' ? 'selected' : ''}>Партия до трёх сцен</option>
+          <option value="live" ${provider.mode === 'live' ? 'selected' : ''}>Живой режиссёр · сцена после каждого выбора</option>
+        </select>
+        <label for="director-endpoint">Адрес прокси</label>
         <input id="director-endpoint" name="endpoint" type="url" value="${esc(provider.endpoint)}" autocomplete="off" placeholder="https://example.org/director">
         <label for="director-profile">Имя профиля модели</label>
         <input id="director-profile" name="profile" value="${esc(provider.profile)}" maxlength="40" autocomplete="off">
         <label for="director-token">Код доступа к прокси на эту сессию</label>
         <input id="director-token" name="token" type="password" maxlength="128" autocomplete="off" placeholder="${ui.directorAuthorized ? 'Код введён' : 'Код прокси'}">
-        <p class="muted">Запрос отправляет местность, погоду, состав команды и краткую историю решений. Лимиты задаются на прокси.</p>
+        <p class="muted">Живой режим подготавливает продолжение после решения. Прокси ограничивает дневные и месячные расходы.</p>
         <div class="actions"><button type="submit">Сохранить настройки</button>
         ${btn('Локальные истории', 'director-local', [], { cls: 'quiet' })}</div>
       </form>

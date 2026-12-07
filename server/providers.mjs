@@ -16,15 +16,17 @@ export function providerEndpoint(profile) {
   return url;
 }
 
+export const outputLimit = (profile, count) => count === 1 ? profile.liveOutputTokens ?? profile.outputTokens : profile.outputTokens;
+
 export function prepare(profile, context, count) {
   const messages = storyPrompt(context, count);
   const body = { model: profile.model, messages, stream: false };
   if (profile.provider === 'ollama') {
     body.format = 'json';
-    body.options = { num_predict: profile.outputTokens };
+    body.options = { num_predict: outputLimit(profile, count) };
     body.think = false;
   } else {
-    body[profile.outputField] = profile.outputTokens;
+    body[profile.outputField] = outputLimit(profile, count);
     if (profile.jsonMode) body.response_format = { type: 'json_object' };
   }
   return JSON.stringify(body);

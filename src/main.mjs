@@ -4,7 +4,7 @@ import { places } from './data/region.mjs';
 import { decode, fresh, key, load } from './save.mjs';
 import { esc, navView, updateTimers, view } from './ui.mjs';
 import { batchCount, canDirect, directorContext, proceduralBatch } from './director.mjs';
-import { validateBatch } from './director-contract.mjs';
+import { maxChain, validateBatch } from './director-contract.mjs';
 import { defaults, directorSettings, readDirectorSettings, requestBatch, saveDirectorSettings } from './director-client.mjs';
 
 const root = document.querySelector('#app');
@@ -146,9 +146,9 @@ function download(data, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function configureDirector(endpoint, profile, token) {
+function configureDirector(endpoint, profile, token, mode = ui.directorSettings.mode) {
   try {
-    ui.directorSettings = directorSettings(endpoint, profile);
+    ui.directorSettings = directorSettings(endpoint, profile, mode);
     directorToken = ui.directorSettings.endpoint ? token : '';
     ui.directorAuthorized = Boolean(directorToken);
     saveDirectorSettings(localStorage, ui.directorSettings);
@@ -162,7 +162,7 @@ async function prepareStory() {
   const before = state.revision;
   const now = Date.now();
   const context = directorContext(state, now);
-  const count = batchCount(state, now);
+  const count = batchCount(state, now, ui.directorSettings.mode);
   const configured = Boolean(ui.directorSettings.endpoint);
   ui.directorBusy = true;
   render();
@@ -186,6 +186,18 @@ async function route(action, args) {
   switch (action) {
     case 'page': return go(args[0]);
     case 'director-batch': return prepareStory();
+    case 'story-choice': {
+      const [id, step] = args;
+      const active = state.director.thread;
+      if (active?.id !== id || active.step !== step || !active.queue.length) return;
+      await mutate(action, args);
+      const next = state.director.thread;
+      if (ui.page === 'director' && ui.directorSettings.mode === 'live' &&
+          next?.id === id && next.step === step + 1 && next.step < maxChain && !next.queue.length) {
+        return prepareStory();
+      }
+      return;
+    }
     case 'director-local': return configureDirector('', '', '');
     case 'target':
       ui.target = args[0];
@@ -224,7 +236,7 @@ root.addEventListener('submit', event => {
   const form = new FormData(event.target);
   if (event.target.id === 'director-form') {
     const token = form.get('token') || (form.get('endpoint') === ui.directorSettings.endpoint ? directorToken : '');
-    configureDirector(form.get('endpoint'), form.get('profile'), token.trim());
+    configureDirector(form.get('endpoint'), form.get('profile'), token.trim(), form.get('mode'));
   }
   if (event.target.id === 'episode-form') mutate('episode', [Number(form.get('season')), Number(form.get('episode'))]);
   if (event.target.id === 'note-form') mutate('note', [root.querySelector('#note').value]);

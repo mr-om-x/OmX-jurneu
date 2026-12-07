@@ -13,7 +13,9 @@ export function directorContext(s, now = Date.now()) {
   const thread = s.director.thread;
   return {
     ep: s.ep, place: s.loc, weather, period,
-    party: s.team.map(p => ({ id: p.id, lv: p.lv, nature: p.nature })),
+    party: s.team.map((p, index) => ({ p, lead: index === s.active }))
+      .sort((a, b) => Number(b.lead) - Number(a.lead))
+      .map(({ p }) => ({ id: p.id, lv: p.lv, nature: p.nature })),
     memory: s.director.memory.slice(-6),
     step: thread && thread.place === s.loc && thread.ep === s.ep && thread.step < maxChain ? thread.step : 0,
     trust: Object.fromEntries(Object.keys(cast).map(id => [id, s.director.trust[id] ?? 0])),
@@ -59,8 +61,8 @@ export function canDirect(s) {
   return Boolean(s.team.length && !s.battle && !s.expedition);
 }
 
-export function batchCount(s, now) {
-  return Math.min(maxBatch, maxChain - directorContext(s, now).step);
+export function batchCount(s, now, mode = 'batch') {
+  return Math.min(mode === 'live' ? 1 : maxBatch, maxChain - directorContext(s, now).step);
 }
 
 export function startBatch(s, batch, source, now) {
@@ -70,12 +72,14 @@ export function startBatch(s, batch, source, now) {
   if (!context) return;
   const old = d.thread;
   if (old?.queue.length) return;
-  const scenes = validateBatch(batch, s.loc, s.ep, batchCount(s, now));
+  const count = batch?.scenes?.length;
+  if (!Number.isInteger(count) || count < 1 || count > batchCount(s, now)) return;
+  const scenes = validateBatch(batch, s.loc, s.ep, count);
   if (!scenes) return;
   const continuing = old?.place === s.loc && old.ep === s.ep && old.step < maxChain;
   d.thread = {
     id: continuing ? old.id : uid(), source, place: s.loc, ep: s.ep,
-    step: continuing ? old.step : 0, queue: scenes, outcome: continuing ? old.outcome : '',
+    step: continuing ? old.step : 0, queue: structuredClone(scenes), outcome: continuing ? old.outcome : '',
   };
   d.sequence = Math.min(1_000_000, d.sequence + 1);
 }
