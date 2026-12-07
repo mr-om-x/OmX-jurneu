@@ -7,6 +7,8 @@ import { isOpen, pathTime, places, region, routes } from './data/region.mjs';
 import { prices } from './inventory.mjs';
 import { context } from './journal.mjs';
 import { minutes } from './travel.mjs';
+import { canDirect, castName } from './director.mjs';
+import { intents, maxChain } from './director-contract.mjs';
 
 const weatherIcons = { clear: '☀', cloud: '☁', rain: '☂', storm: 'ϟ', fog: '≋', still: '◈', dripping: '◈' };
 const regionLabel = 'Юнова';
@@ -149,6 +151,8 @@ function world(s, now) {
     <section class="panel"><div class="split"><h2>Активный покемон</h2>${navigation('team', 'Команда', { cls: 'quiet' })}</div>
     <button type="button" class="mon-button" ${command('details', [p.uid])}>${mon(p)}</button>
     <div class="team-strip" aria-label="Участники команды">${s.team.map(member => btn(sprite(member), 'details', [member.uid], { cls: 'avatar' + (member === p ? ' current' : '') }).replace('type="button"', `type="button" aria-label="${esc(name(member.id))}"`)).join('')}</div></section>
+    <section class="panel split"><h2>Истории в пути</h2>
+      ${navigation('director', s.director.thread?.queue.length ? 'Продолжить' : 'Открыть', { cls: 'quiet' })}</section>
     ${findings(s)}
     <section class="panel"><h2>${l.gym ? 'В городе' : 'На маршруте'}</h2><div class="actions">
       ${l.pool ? btn('Искать покемона', 'encounter', ['wild'], { primary: true, disabled: occupied || !ready(s) }) +
@@ -253,6 +257,48 @@ function bag(s, now) {
     ${findings(s)}`;
 }
 
+function directorView(s, ui) {
+  const d = s.director, t = d.thread, scene = t?.queue[0];
+  const away = Boolean(t?.queue.length && s.loc !== t.place);
+  const blocked = !canDirect(s) || away;
+  const provider = ui.directorSettings;
+  return `<div class="page-head">${navigation('world', '← Мир', { cls: 'quiet' })}<h1>Истории в пути</h1>
+    <p>${places[s.loc].name}</p></div>
+    <section class="panel story">
+      ${t?.outcome ? `<p class="story-outcome">${esc(t.outcome)}</p>` : ''}
+      ${away ? `<p class="muted">Эта история ждёт тебя здесь · ${places[t.place].name}</p>` : ''}
+      ${scene ? `<div class="split"><h2>${esc(scene.title)}</h2><small>Сцена ${t.step + 1}</small></div>
+        <p>${esc(scene.setup)}</p><blockquote><strong>${esc(castName(scene.actor, t.place, t.ep))}</strong>
+        <p>${esc(scene.dialogue)}</p></blockquote>
+        <div class="actions">${scene.choices.map((choice, i) =>
+          btn(esc(choice.label), 'story-choice', [t.id, t.step, i], { primary: i === 0, disabled: blocked })).join('')}</div>
+        <small>${t.source === 'ai' ? 'ИИ-режиссёр' : 'Полевой рассказ'} · сцен в запасе ${t.queue.length}</small>` :
+        `<h2>${t && t.step < maxChain && t.place === s.loc && t.ep === s.ep ? 'Следующая глава' : 'Новое приключение'}</h2>
+        ${btn(ui.directorBusy ? 'Подготавливаю сцены…' : 'Начать историю', 'director-batch', [], {
+          primary: true, disabled: blocked || ui.directorBusy, cls: 'wide',
+        })}`}
+      ${t ? btn('Закрыть историю', 'story-close', [t.id], { disabled: !canDirect(s) || ui.directorBusy, cls: 'wide quiet' }) : ''}
+      ${ui.directorStatus ? `<p class="muted" role="status">${esc(ui.directorStatus)}</p>` : ''}
+    </section>
+    <section class="panel"><h2>Память приключений</h2><ol class="entries">
+      ${d.memory.slice(-6).reverse().map(m => `<li><strong>${esc(castName(m.actor, m.place, m.ep))} · ${intents[m.intent]}</strong>
+        <small>${places[m.place].name} · серия ${m.ep}</small></li>`).join('')}
+    </ol>${!d.memory.length ? '<p class="muted">Здесь появятся твои решения.</p>' : ''}</section>
+    <details class="panel"><summary>Настройки ИИ</summary>
+      <p class="muted">${provider.endpoint ? 'Выбран профиль · ' + esc(provider.profile) : 'Режим · локальные истории'}</p>
+      <form id="director-form"><label for="director-endpoint">Адрес прокси</label>
+        <input id="director-endpoint" name="endpoint" type="url" value="${esc(provider.endpoint)}" autocomplete="off" placeholder="https://example.org/director">
+        <label for="director-profile">Имя профиля модели</label>
+        <input id="director-profile" name="profile" value="${esc(provider.profile)}" maxlength="40" autocomplete="off">
+        <label for="director-token">Код доступа к прокси на эту сессию</label>
+        <input id="director-token" name="token" type="password" maxlength="128" autocomplete="off" placeholder="${ui.directorAuthorized ? 'Код введён' : 'Код прокси'}">
+        <p class="muted">Запрос отправляет местность, погоду, состав команды и краткую историю решений. Лимиты задаются на прокси.</p>
+        <div class="actions"><button type="submit">Сохранить настройки</button>
+        ${btn('Локальные истории', 'director-local', [], { cls: 'quiet' })}</div>
+      </form>
+    </details>`;
+}
+
 function journal(s, saveLabel) {
   return `<div class="page-head"><h1>Дневник</h1><p>${esc(saveLabel)}</p></div>
     <section class="panel"><h2>Хроника</h2><p>Посещено мест · ${s.visited.length}. Значков · ${s.badges.length}.</p>
@@ -276,6 +322,7 @@ export function view(s, ui, now) {
     case 'details': return details(s, ui.uid);
     case 'dex': return dex(s);
     case 'bag': return bag(s, now);
+    case 'director': return directorView(s, ui);
     case 'journal': return journal(s, ui.saveLabel);
     default: return world(s, now);
   }

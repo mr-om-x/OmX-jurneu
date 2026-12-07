@@ -8,6 +8,7 @@ import { places } from './data/region.mjs';
 import { trainer, wild } from './events.mjs';
 import { cancel, collect, expedition, hatch, resolve, survey, travel } from './travel.mjs';
 import { record, register } from './journal.mjs';
+import { canDirect, chooseStory, startBatch } from './director.mjs';
 
 export function execute(s, action, args = [], now = Date.now(), random = Math.random) {
   const [value, extra] = args;
@@ -21,6 +22,13 @@ export function execute(s, action, args = [], now = Date.now(), random = Math.ra
   }
   if (!s.team.length) return;
   switch (action) {
+    case 'story-batch':
+      if (s.revision === args[2]) startBatch(s, value, extra, now);
+      return;
+    case 'story-choice': return chooseStory(s, value, extra, args[2], now);
+    case 'story-close':
+      if (canDirect(s) && s.director.thread?.id === value) s.director.thread = null;
+      return;
     case 'attack': return attack(s, value, now, random);
     case 'catch': return capture(s, value, now, random);
     case 'flee': return flee(s, now);

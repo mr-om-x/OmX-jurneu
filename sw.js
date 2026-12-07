@@ -1,4 +1,4 @@
-const CORE = 'oma-journey-core-v03.1';
+const CORE = 'oma-journey-core-v03.2';
 const ART = 'oma-journey-art-v01';
 const root = new URL(self.registration.scope);
 const precache = [
@@ -6,6 +6,7 @@ const precache = [
   './src/main.mjs', './src/ui.mjs', './src/save.mjs', './src/engine.mjs', './src/creatures.mjs',
   './src/battle.mjs', './src/capture.mjs', './src/evolution.mjs', './src/inventory.mjs',
   './src/events.mjs', './src/environment.mjs', './src/travel.mjs', './src/journal.mjs', './src/anime.mjs',
+  './src/director.mjs', './src/director-contract.mjs', './src/director-client.mjs',
   './src/data/catalog.mjs', './src/data/legacy-names.mjs', './src/data/region.mjs',
   ...['striaton', 'meadow', 'forest', 'pond', 'cave', 'nacrene'].map(name => './assets/scenery/' + name + '.webp'),
 ];

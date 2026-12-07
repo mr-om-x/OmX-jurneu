@@ -154,6 +154,12 @@
   .arena .mon-copy { width: 100%; }
   .arena .portrait { width: 84px; height: 84px; }
   .rarity { display: block; text-align: center; margin-top: 6px; color: var(--gold); }
+  .story blockquote { margin: 14px 0; padding: 10px 13px; border-left: 3px solid var(--mint); background: var(--sunken); }
+  .story blockquote strong { color: var(--mint); }
+  .story-outcome { padding: 9px 12px; border-radius: 10px; margin-bottom: 11px; background: var(--sunken); }
+  .story .actions + small { display: block; margin-top: 10px; }
+  #director-form input { width: 100%; min-height: 44px; }
+  #director-form p { margin-top: 9px; }
   .feedback { padding: 9px 12px; background: #4c3827; border-radius: 10px; margin-bottom: 9px; }
   .toast { z-index: 8; position: fixed; inset: 75px 14px auto; max-width: 500px; margin-inline: auto; text-align: center;
     padding: 12px; border-radius: 12px; background: var(--mint); color: #14291c; font-weight: 750; animation: appear .24s ease-out; pointer-events: none; }

@@ -3,13 +3,18 @@ import { context } from './journal.mjs';
 import { places } from './data/region.mjs';
 import { decode, fresh, key, load } from './save.mjs';
 import { esc, navView, updateTimers, view } from './ui.mjs';
+import { batchCount, canDirect, directorContext, proceduralBatch } from './director.mjs';
+import { validateBatch } from './director-contract.mjs';
+import { defaults, directorSettings, readDirectorSettings, requestBatch, saveDirectorSettings } from './director-client.mjs';
 
 const root = document.querySelector('#app');
 const nav = document.querySelector('#nav');
 const announcement = document.querySelector('#announcement');
 const installButton = document.querySelector('#install');
 const journalButton = document.querySelector('#journal');
-const ui = { page: 'world', target: null, uid: null, saveLabel: '', error: '' };
+const ui = { page: 'world', target: null, uid: null, saveLabel: '', error: '',
+  directorSettings: { ...defaults }, directorStatus: '', directorBusy: false, directorAuthorized: false };
+let directorToken = '';
 const saved = 'Прогресс сохранён на устройстве.';
 let state = fresh();
 let localAvailable = true;
@@ -63,6 +68,7 @@ function go(page) {
 
 function reload() {
   try {
+    ui.directorSettings = readDirectorSettings(localStorage);
     const result = load(localStorage);
     state = result.state;
     ui.saveLabel = saved;
@@ -140,9 +146,47 @@ function download(data, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function configureDirector(endpoint, profile, token) {
+  try {
+    ui.directorSettings = directorSettings(endpoint, profile);
+    directorToken = ui.directorSettings.endpoint ? token : '';
+    ui.directorAuthorized = Boolean(directorToken);
+    saveDirectorSettings(localStorage, ui.directorSettings);
+    ui.directorStatus = ui.directorAuthorized ? 'Настройки ИИ сохранены.' : 'Доступны локальные истории.';
+  } catch (error) { ui.directorStatus = error.message; }
+  render();
+}
+
+async function prepareStory() {
+  if (ui.directorBusy || !canDirect(state) || state.director.thread?.queue.length) return;
+  const before = state.revision;
+  const now = Date.now();
+  const context = directorContext(state, now);
+  const count = batchCount(state, now);
+  const configured = Boolean(ui.directorSettings.endpoint);
+  ui.directorBusy = true;
+  render();
+  try {
+    let batch = null;
+    try { batch = await requestBatch(ui.directorSettings, directorToken, context, count); } catch { /* Use a local chapter. */ }
+    const valid = validateBatch(batch, context.place, context.ep, count);
+    if (before !== state.revision) {
+      ui.directorStatus = 'Игровой контекст изменился. Подготовь новую историю.';
+      return;
+    }
+    ui.directorStatus = valid ? '' : configured ? 'ИИ недоступен. Подготовлена локальная история.' : '';
+    await mutate('story-batch', [valid ? batch : proceduralBatch(context, count), valid ? 'ai' : 'procedural', before]);
+  } finally {
+    ui.directorBusy = false;
+    render();
+  }
+}
+
 async function route(action, args) {
   switch (action) {
     case 'page': return go(args[0]);
+    case 'director-batch': return prepareStory();
+    case 'director-local': return configureDirector('', '', '');
     case 'target':
       ui.target = args[0];
       return render(true);
@@ -178,6 +222,10 @@ journalButton.addEventListener('click', () => go('journal'));
 root.addEventListener('submit', event => {
   event.preventDefault();
   const form = new FormData(event.target);
+  if (event.target.id === 'director-form') {
+    const token = form.get('token') || (form.get('endpoint') === ui.directorSettings.endpoint ? directorToken : '');
+    configureDirector(form.get('endpoint'), form.get('profile'), token.trim());
+  }
   if (event.target.id === 'episode-form') mutate('episode', [Number(form.get('season')), Number(form.get('episode'))]);
   if (event.target.id === 'note-form') mutate('note', [root.querySelector('#note').value]);
 });
