@@ -1,0 +1,16 @@
+name = "oma-journey-director"
+main = "server/luna-worker.mjs"
+compatibility_date = "2026-12-08"
+workers_dev = true
+preview_urls = false
+
+[vars]
+GAME_ORIGIN = "https://mr-om-x.github.io"
+
+[[durable_objects.bindings]]
+name = "LUNA_BUDGET"
+class_name = "LunaBudget"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LunaBudget"]

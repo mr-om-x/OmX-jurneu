@@ -5,7 +5,7 @@ import { decode, fresh, key, load } from './save.mjs';
 import { esc, navView, updateTimers, view } from './ui.mjs';
 import { batchCount, canDirect, directorContext, proceduralBatch } from './director.mjs';
 import { maxChain, validateBatch } from './director-contract.mjs';
-import { defaults, directorSettings, readDirectorSettings, requestBatch, saveDirectorSettings } from './director-client.mjs';
+import { connectLuna, defaults, directorSettings, readDirectorSettings, readLunaAccess, requestBatch, saveDirectorSettings, storeLunaAccess } from './director-client.mjs';
 
 const root = document.querySelector('#app');
 const nav = document.querySelector('#nav');
@@ -13,7 +13,7 @@ const announcement = document.querySelector('#announcement');
 const installButton = document.querySelector('#install');
 const journalButton = document.querySelector('#journal');
 const ui = { page: 'world', target: null, uid: null, saveLabel: '', error: '',
-  directorSettings: { ...defaults }, directorStatus: '', directorBusy: false, directorAuthorized: false };
+  directorSettings: { ...defaults }, directorStatus: '', directorBusy: false, directorAuthorized: false, lunaConnected: false, connectingLuna: false };
 let directorToken = '';
 const saved = 'Прогресс сохранён на устройстве.';
 let state = fresh();
@@ -68,7 +68,12 @@ function go(page) {
 
 function reload() {
   try {
-    ui.directorSettings = readDirectorSettings(localStorage);
+    const luna = readLunaAccess(localStorage);
+    ui.directorSettings = luna?.settings ?? readDirectorSettings(localStorage);
+    if (luna) {
+      directorToken = luna.token;
+      ui.directorAuthorized = ui.lunaConnected = true;
+    }
     const result = load(localStorage);
     state = result.state;
     ui.saveLabel = saved;
@@ -148,13 +153,39 @@ function download(data, filename, type) {
 
 function configureDirector(endpoint, profile, token, mode = ui.directorSettings.mode) {
   try {
-    ui.directorSettings = directorSettings(endpoint, profile, mode);
+    const settings = directorSettings(endpoint, profile, mode);
+    storeLunaAccess(localStorage, '');
+    ui.lunaConnected = false;
+    ui.directorSettings = settings;
     directorToken = ui.directorSettings.endpoint ? token : '';
     ui.directorAuthorized = Boolean(directorToken);
     saveDirectorSettings(localStorage, ui.directorSettings);
     ui.directorStatus = ui.directorAuthorized ? 'Настройки ИИ сохранены.' : 'Доступны локальные истории.';
   } catch (error) { ui.directorStatus = error.message; }
   render();
+}
+
+async function linkLuna(code) {
+  if (ui.connectingLuna || ui.directorBusy) return;
+  ui.connectingLuna = true;
+  ui.directorStatus = '';
+  render();
+  try {
+    const access = await connectLuna(code);
+    ui.directorSettings = access.settings;
+    directorToken = access.token;
+    ui.directorAuthorized = ui.lunaConnected = true;
+    ui.directorStatus = 'Luna подключена.';
+    try { storeLunaAccess(localStorage, code); } catch {
+      ui.directorStatus = 'Luna подключена на эту сессию. Браузер не сохранил код.';
+    }
+  } catch (error) {
+    ui.directorStatus = error instanceof TypeError || ['AbortError', 'TimeoutError'].includes(error.name)
+      ? 'Связь с Luna недоступна. Повтори подключение позже.' : error.message;
+  } finally {
+    ui.connectingLuna = false;
+    render();
+  }
 }
 
 async function prepareStory() {
@@ -234,6 +265,10 @@ journalButton.addEventListener('click', () => go('journal'));
 root.addEventListener('submit', event => {
   event.preventDefault();
   const form = new FormData(event.target);
+  if (event.target.id === 'luna-form') {
+    linkLuna(form.get('code'));
+    return;
+  }
   if (event.target.id === 'director-form') {
     const token = form.get('token') || (form.get('endpoint') === ui.directorSettings.endpoint ? directorToken : '');
     configureDirector(form.get('endpoint'), form.get('profile'), token.trim(), form.get('mode'));

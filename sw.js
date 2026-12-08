@@ -1,4 +1,4 @@
-const CORE = 'oma-journey-core-v03.3';
+const CORE = 'oma-journey-core-v03.4';
 const ART = 'oma-journey-art-v01';
 const root = new URL(self.registration.scope);
 const precache = [

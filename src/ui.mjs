@@ -284,6 +284,17 @@ function directorView(s, ui) {
       ${d.memory.slice(-6).reverse().map(m => `<li><strong>${esc(castName(m.actor, m.place, m.ep))} · ${intents[m.intent]}</strong>
         <small>${places[m.place].name} · серия ${m.ep}</small></li>`).join('')}
     </ol>${!d.memory.length ? '<p class="muted">Здесь появятся твои решения.</p>' : ''}</section>
+    <section class="panel"><h2>Luna</h2>
+      ${ui.lunaConnected ? `<p class="muted">Подключена на этом устройстве.</p>
+        ${btn('Отключить Luna', 'director-local', [], { cls: 'quiet', disabled: ui.directorBusy })}` : `
+      <form id="luna-form">
+        <label for="luna-code">Код подключения</label>
+        <input id="luna-code" name="code" type="password" maxlength="140" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit" class="wide" ${ui.connectingLuna || ui.directorBusy ? 'disabled' : ''}>
+          ${ui.connectingLuna ? 'Подключаю…' : 'Подключить Luna'}
+        </button>
+      </form>`}
+    </section>
     <details class="panel"><summary>Настройки ИИ</summary>
       <p class="muted">${provider.endpoint ? 'Выбран профиль · ' + esc(provider.profile) : 'Режим · локальные истории'}</p>
       <form id="director-form">
