@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+*.ai-ledger.json
+*.ai-ledger.json.tmp
+__pycache__/
+playwright-report/
+test-results/
+*journey-save*.json
