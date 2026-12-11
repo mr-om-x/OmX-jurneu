@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fresh, decode } from '../src/save.mjs';
 import { execute } from '../src/engine.mjs';
 import { activeSite, siteArt } from '../src/frontier.mjs';
+import { view } from '../src/ui.mjs';
 const now=Date.UTC(2026,11,11,12), roll=()=>0.25;
 function start(){const s=fresh();execute(s,'start',[495],now,roll);execute(s,'travel',['woodland',false],now,roll);return s;}
 const run=(s,a,args=[])=>execute(s,a,args,now,roll);
@@ -46,4 +47,16 @@ test('generated encounter is a real battle and no travel during combat',()=>{
   run(s,'frontier-resolve',[0,'follow']);assert.equal(s.battle.kind,'wild');
   run(s,'frontier-leave');assert.equal(activeSite(s).id,0);
   const resumed=decode(JSON.stringify(s));assert.equal(resumed.battle.kind,'wild');
+});
+
+test('world and map render the discovered site and its local choices',()=>{
+  const s=start();run(s,'frontier-reveal');
+  assert.match(view(s,{page:'world'},now),/За пределами маршрута/);
+  assert.match(view(s,{page:'map',target:s.loc},now),/Родник/);
+  run(s,'frontier-enter',[0]);
+  const world=view(s,{page:'world'},now);
+  assert.match(world,/<svg/);assert.match(world,/Восстановить силы/);
+  assert.match(view(s,{page:'map'},now),/Местные тропы/);
+  run(s,'frontier-resolve',[0,'rest']);
+  assert.match(view(s,{page:'world'},now),/Событие завершено/);
 });
