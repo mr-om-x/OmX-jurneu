@@ -2,6 +2,7 @@ import { uid, rand } from './creatures.mjs';
 import { availableActors, intents, maxBatch, maxChain, safeContext, validateBatch } from './director-contract.mjs';
 import { environment } from './environment.mjs';
 import { places } from './data/region.mjs';
+import { activeSite, reveal } from './frontier.mjs';
 import { record } from './journal.mjs';
 
 export const freshDirector = () => ({ sequence: 0, trust: {}, memory: [], thread: null });
@@ -58,7 +59,7 @@ export function proceduralBatch(context, count, random = Math.random) {
 }
 
 export function canDirect(s) {
-  return Boolean(s.team.length && !s.battle && !s.expedition);
+  return Boolean(s.team.length && !s.battle && !s.expedition && !activeSite(s));
 }
 
 export function batchCount(s, now, mode = 'batch') {
@@ -84,7 +85,7 @@ export function startBatch(s, batch, source, now) {
   d.sequence = Math.min(1_000_000, d.sequence + 1);
 }
 
-export function chooseStory(s, threadId, step, choiceIndex, now) {
+export function chooseStory(s, threadId, step, choiceIndex, now, random = Math.random) {
   const d = s.director;
   const thread = d.thread;
   if (!canDirect(s) || !thread || thread.id !== threadId || thread.step !== step || s.loc !== thread.place ||
@@ -104,4 +105,5 @@ export function chooseStory(s, threadId, step, choiceIndex, now) {
     thread.step = maxChain;
   }
   record(s, 'story', `${scene.title} · ${choice.label}`, now);
+  if (['tracks','shelter'].includes(scene.theme) && choice.intent !== 'leave') reveal(s, now, random, scene.theme);
 }
