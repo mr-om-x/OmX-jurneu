@@ -22,7 +22,7 @@ export function execute(s, action, args = [], now = Date.now(), random = Math.ra
     return;
   }
   if (!s.team.length) return;
-  if (activeSite(s) && !['frontier-reveal','frontier-enter','frontier-leave','frontier-resolve','attack','catch','flee','select','potion','note','episode'].includes(action)) return;
+  if (activeSite(s) && !['frontier-reveal','frontier-enter','frontier-leave','frontier-resolve','attack','catch','flee','select','potion','note','episode','deposit','withdraw','stone','hatch'].includes(action)) return;
   switch (action) {
     case 'frontier-reveal': return reveal(s, now, random);
     case 'frontier-enter': return enterSite(s, value, now);
