@@ -118,7 +118,7 @@ async function mutate(action, args, replacement = null) {
       state = next;
       ui.error = '';
       protectedSave = false;
-      if (replacement || action === 'collect' || (!startedBattle && state.battle)) ui.page = 'world';
+      if (replacement || action === 'collect' || action.startsWith('frontier-') || (!startedBattle && state.battle)) ui.page = 'world';
       if (action === 'travel' && state.loc === args[0]) ui.target = state.loc;
       const entry = replacement ? null : next.journal.slice(0, previousEntry ? next.journal.indexOf(previousEntry) : undefined)
         .find(item => ['catch', 'evolution', 'badge', 'hatch'].includes(item.kind));

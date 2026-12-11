@@ -8,6 +8,7 @@ import { places } from './data/region.mjs';
 import { trainer, wild } from './events.mjs';
 import { cancel, collect, expedition, hatch, resolve, survey, travel } from './travel.mjs';
 import { record, register } from './journal.mjs';
+import { activeSite, reveal, enterSite, leaveSite, resolveSite } from './frontier.mjs';
 import { canDirect, chooseStory, startBatch } from './director.mjs';
 
 export function execute(s, action, args = [], now = Date.now(), random = Math.random) {
@@ -21,11 +22,16 @@ export function execute(s, action, args = [], now = Date.now(), random = Math.ra
     return;
   }
   if (!s.team.length) return;
+  if (activeSite(s) && !['frontier-reveal','frontier-enter','frontier-leave','frontier-resolve','attack','catch','flee','select','potion','note','episode','deposit','withdraw','stone','hatch'].includes(action)) return;
   switch (action) {
+    case 'frontier-reveal': return reveal(s, now, random);
+    case 'frontier-enter': return enterSite(s, value, now);
+    case 'frontier-leave': return leaveSite(s, now);
+    case 'frontier-resolve': return resolveSite(s, value, extra, now, random);
     case 'story-batch':
       if (s.revision === args[2]) startBatch(s, value, extra, now);
       return;
-    case 'story-choice': return chooseStory(s, value, extra, args[2], now);
+    case 'story-choice': return chooseStory(s, value, extra, args[2], now, random);
     case 'story-close':
       if (canDirect(s) && s.director.thread?.id === value) s.director.thread = null;
       return;

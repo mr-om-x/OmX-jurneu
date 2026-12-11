@@ -2,6 +2,7 @@ import { catalog, ensureActive, make, maxhp, moveSet, natures, ready, starters }
 import { isOpen, legacyLocations, pathTime, places, region } from './data/region.mjs';
 import { rarityFor } from './events.mjs';
 
+import { freshFrontier, validFrontier } from './frontier.mjs';
 import { freshDirector } from './director.mjs';
 import { validDirector } from './director-contract.mjs';
 
@@ -16,7 +17,7 @@ export function fresh() {
     money: 3000, balls: 5, greatBalls: 0, potions: 3, stones: { leaf: 0, fire: 0, water: 0 },
     team: [], box: [], seen: [], caught: [], badges: [], active: 0, starter: 0,
     battle: null, journal: [], steps: 0, eventNote: '', expedition: null,
-    director: freshDirector(), discoveries: [], visited: [region.start], secrets: [], eggs: [],
+    director: freshDirector(), frontier: freshFrontier(), discoveries: [], visited: [region.start], secrets: [], eggs: [],
   };
 }
 
@@ -89,7 +90,7 @@ function validate(s) {
       text(e.text) && (e.at === null || date(e.at)) && (e.place === null || place(e.place))) &&
     arrange(s.discoveries, e => validEvent(e) && isOpen(e.loc, s.ep)) &&
     arrange(s.eggs, e => isObject(e) && validCreature(e.p) && isOpen(e.loc, s.ep) && date(e.at)) &&
-    validBattle(s) && validTrip(s) && validDirector(s.director, s.ep));
+    validBattle(s) && validTrip(s) && validDirector(s.director, s.ep) && validFrontier(s.frontier, s));
   return s;
 }
 
@@ -149,6 +150,7 @@ export function decode(raw) {
   const s = JSON.parse(raw);
   if (s?.version === 1) return validate(migrateV1(s));
   if (s?.version === version && !Object.hasOwn(s, 'director')) s.director = freshDirector();
+  if (s?.version === version && !Object.hasOwn(s, 'frontier')) s.frontier = freshFrontier();
   return validate(s);
 }
 
