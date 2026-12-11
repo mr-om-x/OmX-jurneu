@@ -8,6 +8,7 @@ import { prices } from './inventory.mjs';
 import { context } from './journal.mjs';
 import { minutes } from './travel.mjs';
 import { canDirect, castName } from './director.mjs';
+import { activeSite, canReveal, localSites, siteName, types as siteTypes, siteArt } from './frontier.mjs';
 import { intents, maxChain } from './director-contract.mjs';
 
 const weatherIcons = { clear: '☀', cloud: '☁', rain: '☂', storm: 'ϟ', fog: '≋', still: '◈', dripping: '◈' };
@@ -141,8 +142,30 @@ function battle(s) {
     </section>${recap(s)}`;
 }
 
+function frontierPanel(s) {
+  const here = activeSite(s), sites = localSites(s);
+  if (!places[s.loc].pool) return '';
+  const linked = sites.filter(site => site.from === (here?.id ?? null));
+  return `<section class="panel"><div class="split"><h2>${here ? 'Дальше по тропе' : 'За пределами маршрута'}</h2><span class="tag">${sites.length} открыто</span></div>
+    <p class="muted">Новые места остаются на твоей карте. Исследованные события не повторяются.</p>
+    ${linked.map(site => `<article class="finding"><div><strong>${esc(siteName(site))}</strong><small>${site.outcome ? 'Исследовано' : 'Неизвестное событие'}</small></div>${btn('Войти', 'frontier-enter', [site.id], {disabled: !!s.battle || !!s.expedition || !ready(s)})}</article>`).join('')}
+    ${btn(here ? 'Найти продолжение тропы' : 'Свернуть с маршрута', 'frontier-reveal', [], {primary:true,disabled:!canReveal(s),cls:'wide'})}
+    ${here ? btn('Вернуться назад', 'frontier-leave', [], {disabled:!!s.battle || !!s.expedition,cls:'wide quiet'}) : ''}
+  </section>`;
+}
+function frontierWorld(s) {
+  const site = activeSite(s), type = siteTypes[site.kind], p = current(s);
+  return `<div class="page-head"><p>${esc(places[s.loc].name)} · разведка</p><h1>${esc(siteName(site))}</h1></div>
+    <section class="panel">${siteArt(site)}<p>${esc(type.note)}</p>
+    <div class="actions">${site.outcome ? '<p>Событие завершено. Место осталось на карте.</p>' : type.choices.map(([key,label]) =>
+      btn(label,'frontier-resolve',[site.id,key],{primary:key===type.choices[0][0],disabled:!ready(s)||!alive(p)||(key==='aid'&&!s.potions)})).join('')}</div>
+    ${!site.outcome ? '<small>Выбор необратим для этой встречи. Отдых восстанавливает HP, наблюдение развивает дружбу, помощь расходует зелье.</small>' : ''}
+    </section><section class="panel"><h2>Спутник</h2>${mon(p)}</section>${frontierPanel(s)}${recap(s)}`;
+}
+
 function world(s, now) {
   if (s.battle) return battle(s);
+  if (activeSite(s)) return frontierWorld(s);
   const p = current(s), l = places[s.loc], occupied = Boolean(s.expedition);
   return `${hero(s, now)}
     <div class="world-bar"><span>Сезон ${s.season} · серия ${s.ep}</span><span>🏅 ${s.badges.length}/8</span><strong>${moneyText(s.money)}</strong></div>
@@ -153,6 +176,7 @@ function world(s, now) {
     <div class="team-strip" aria-label="Участники команды">${s.team.map(member => btn(sprite(member), 'details', [member.uid], { cls: 'avatar' + (member === p ? ' current' : '') }).replace('type="button"', `type="button" aria-label="${esc(name(member.id))}"`)).join('')}</div></section>
     <section class="panel split"><h2>Истории в пути</h2>
       ${navigation('director', s.director.thread?.queue.length ? 'Продолжить' : 'Открыть', { cls: 'quiet' })}</section>
+    ${frontierPanel(s)}
     ${findings(s)}
     <section class="panel"><h2>${l.gym ? 'В городе' : 'На маршруте'}</h2><div class="actions">
       ${l.pool ? btn('Искать покемона', 'encounter', ['wild'], { primary: true, disabled: occupied || !ready(s) }) +
@@ -170,6 +194,7 @@ function world(s, now) {
 const biomeIcons = { town: '▥', meadow: '≋', forest: '♠', water: '≈', cave: '◆' };
 const biomeNames = { town: 'Город', meadow: 'Луга', forest: 'Лес', water: 'Водоём', cave: 'Пещера' };
 function map(s, target, now) {
+  if (activeSite(s)) return `<div class="page-head"><h1>Местные тропы</h1><p>${esc(siteName(activeSite(s)))}</p></div>${frontierPanel(s)}<p class="muted">Вернись на основной маршрут, чтобы перейти в другой город.</p>`;
   const here = places[s.loc];
   const focused = isOpen(target, s.ep) ? places[target] : here;
   const travelMinutes = pathTime(s.loc, focused.id);
@@ -199,7 +224,7 @@ function map(s, target, now) {
     <section class="panel"><div class="split"><h2>${focused.name}</h2><span class="tag">${biomeNames[focused.biome]}</span></div>
     <p>${focused.note}</p><small>${focused.id === here.id ? 'Ты здесь' : travelMinutes ? `Пешком · ${travelMinutes} мин.` : 'Выбери соседнюю точку, чтобы проложить путь.'}</small>
     <div class="actions">${btn('Перейти сейчас', 'travel', [focused.id, false], { primary: true, disabled: blocked })}${btn('Идти в фоне', 'travel', [focused.id, true], { disabled: blocked })}</div>
-    </section>${s.expedition ? tripCard(s, now) : ''}<section class="panel"><h2>Прогресс просмотра</h2>${episodeForm(s)}</section>`;
+    </section>${frontierPanel(s)}${s.expedition ? tripCard(s, now) : ''}<section class="panel"><h2>Прогресс просмотра</h2>${episodeForm(s)}</section>`;
 }
 
 function team(s) {
@@ -280,6 +305,7 @@ function directorView(s, ui) {
       ${t ? btn('Закрыть историю', 'story-close', [t.id], { disabled: !canDirect(s) || ui.directorBusy, cls: 'wide quiet' }) : ''}
       ${ui.directorStatus ? `<p class="muted" role="status">${esc(ui.directorStatus)}</p>` : ''}
     </section>
+    ${localSites(s).length ? `<section class="panel split"><div><h2>Открытые места</h2><p>${localSites(s).length} подлокаций на этом маршруте</p></div>${navigation('world', 'Исследовать', {cls:'quiet'})}</section>` : ''}
     <section class="panel"><h2>Память приключений</h2><ol class="entries">
       ${d.memory.slice(-6).reverse().map(m => `<li><strong>${esc(castName(m.actor, m.place, m.ep))} · ${intents[m.intent]}</strong>
         <small>${places[m.place].name} · серия ${m.ep}</small></li>`).join('')}
